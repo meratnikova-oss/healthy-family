@@ -1,4 +1,4 @@
-const APP_VERSION = '0.13.1';
+const APP_VERSION = '0.14.0';
 const app = document.getElementById('app');
 
 // ---------- утилиты ----------
@@ -213,6 +213,30 @@ async function latestFlags(profileId) {
   return [...latest.values()].filter(r => r.status === 'low' || r.status === 'high');
 }
 
+const SEARCH_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>';
+
+// «Требуют внимания»: сворачивается; сверху — текущий год, старые отклонения — отдельно, тоже свёрнуты
+function flagsCard(flags) {
+  if (!flags.length) return '';
+  const y = todayISO().slice(0, 4);
+  const now = flags.filter(r => (r.date || '').startsWith(y)).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const old = flags.filter(r => !(r.date || '').startsWith(y)).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const row = r => `<a class="row ${r.status}" href="#/metric/${encodeURIComponent(r.metricId)}" style="text-decoration:none;color:inherit">
+      <span class="badge">${r.status === 'low' ? '↓' : '↑'}</span>
+      <div class="grow"><div style="font-weight:500">${esc(Metrics.nameFor(r.metricId, r.rawName))}</div>
+        <div class="sub">${r.status === 'low' ? 'Ниже' : 'Выше'} референса · ${fmtDate(r.date)}</div></div>
+      <span class="val">${esc(fmtNum(r.num))} <span class="sub">${esc(r.unit)}</span></span></a>`;
+  const years = [...new Set(old.map(r => (r.date || '').slice(0, 4) || 'Без даты'))];
+  const open = localStorage.getItem('flagsOpen') === '1';
+  return `<details class="card fold" id="flagscard" ${open ? 'open' : ''}>
+    <summary><h2>Требуют внимания</h2><span class="tag high">${now.length ? now.length + ' в ' + y : 'в ' + y + ' нет'}</span></summary>
+    ${now.map(row).join('') || `<p class="empty" style="margin:0">В ${y} году всё в норме или анализов ещё не было.</p>`}
+    ${old.length ? `<details class="fold-inner"><summary><span>Предыдущие годы</span><span class="sub">${old.length}</span></summary>
+      ${years.map(yy => `<div class="dl-month">${yy}</div>${old.filter(r => ((r.date || '').slice(0, 4) || 'Без даты') === yy).map(row).join('')}`).join('')}
+      <span class="sub">Это последние значения, которые с тех пор не пересдавались. Если показатель уже в норме — загрузите свежий анализ.</span></details>` : ''}
+  </details>`;
+}
+
 async function viewHome() {
   const all = await db.profiles.toArray();
   if (!all.length) return viewOnboarding();
@@ -236,16 +260,8 @@ async function viewHome() {
     ${spaceSwitch(counts)}
     ${profileChips(profiles, p)}
     <div class="pad stack">
-      ${flags.length ? `<section class="card">
-        <h2>Требуют внимания</h2>
-        ${flags.map(r => `
-          <a class="row ${r.status}" href="#/metric/${encodeURIComponent(r.metricId)}" style="text-decoration:none;color:inherit">
-            <span class="badge">${r.status === 'low' ? '↓' : '↑'}</span>
-            <div class="grow"><div style="font-weight:500">${esc(Metrics.nameFor(r.metricId, r.rawName))}</div>
-              <div class="sub">${r.status === 'low' ? 'Ниже' : 'Выше'} референса · ${fmtDate(r.date)}</div></div>
-            <span class="val">${esc(fmtNum(r.num))} <span class="sub">${esc(r.unit)}</span></span>
-          </a>`).join('')}
-      </section>` : ''}
+      <a class="searchbar" href="#/search">${SEARCH_ICON}<span>Найти анализ: ФГС, биохимия, ТТГ…</span></a>
+      ${flagsCard(flags)}
       <section class="card">
         <div class="between"><h2>Ближайшее</h2><a href="#/calendar" style="font-size:13px;text-decoration:none">Календарь</a></div>
         ${upcoming.length ? upcoming.map(eventRow).join('') : '<p class="empty" style="margin:0">Запланированных событий нет. Прививки, пересдачи и плановые осмотры появятся здесь.</p>'}
@@ -265,6 +281,7 @@ async function viewHome() {
   bindProfileChips(); bindSpaceSwitch();
   $$('[data-take]').forEach(c => c.onchange = async () => { const [m, t] = c.dataset.take.split('|'); await toggleTaken(+m, t, c.checked); });
   bindBuyCard(() => viewHome());
+  const fc = $('#flagscard'); if (fc) fc.addEventListener('toggle', () => localStorage.setItem('flagsOpen', fc.open ? '1' : '0'));
   if (!Install.standalone) { $('.pad.stack').insertAdjacentHTML('afterbegin', Install.card()); Install.bind(); }
   expiringDocs().then(async docs => {
     if (!docs.length || !$('.pad.stack')) return;
@@ -896,6 +913,7 @@ const routes = [
   [/^#\/upload/, viewUpload],
   [/^#\/plus/, viewPlus],
   [/^#\/dupes$/, viewDupes],
+  [/^#\/search/, viewSearch],
   [/^#\/rerun/, viewRerun],
   [/^#\/rx-list\/(\d+)$/, viewRx],
   [/^#\/rx\/new\/(\d+)$/, id => viewRxForm('new', id)],
