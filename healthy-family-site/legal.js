@@ -2,7 +2,7 @@
 // согласие на обработку обезличенных данных ИИ. Реквизиты продавца берутся из config.js.
 const Legal = (() => {
   const S = HF_CONFIG.seller;
-  const seller = () => `${esc(S.name)}, ${esc(S.status)}, ИНН ${esc(S.inn)}${S.ogrnip ? ', ОГРНИП ' + esc(S.ogrnip) : ''}`;
+  const seller = () => `${esc(S.name)}${S.status ? ', ' + esc(S.status) : ''}, ИНН ${esc(S.inn)}${S.ogrnip ? ', ОГРНИП ' + esc(S.ogrnip) : ''}`;
   const mail = () => `<a href="mailto:${esc(S.email)}">${esc(S.email)}</a>`;
   const ed = () => `<p class="sub">Редакция № ${HF_CONFIG.termsVersion} от ${esc(HF_CONFIG.termsDate)}. ${esc(S.city)}.</p>`;
 
