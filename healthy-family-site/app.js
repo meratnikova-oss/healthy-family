@@ -1,4 +1,4 @@
-const APP_VERSION = '0.14.0';
+const APP_VERSION = '0.16.1';
 const app = document.getElementById('app');
 
 // ---------- утилиты ----------
@@ -92,14 +92,18 @@ function nav(active) {
 }
 function backLink(href) { return `<a class="back" href="${href}" aria-label="Назад">‹</a>`; }
 
-function profileChips(profiles, current, hrefBase) {
-  return `<div class="chips">${profiles.map(p => `
-    <button type="button" class="chip ${p.id === current.id ? 'on' : ''}" data-profile="${p.id}">
-      <span class="av">${esc((p.name || '?')[0].toUpperCase())}</span>${esc(p.name)}</button>`).join('')}
-    <a class="chip add" href="#/profile/new?space=${settings.space}" aria-label="${settings.space === 'pets' ? 'Добавить питомца' : 'Добавить профиль'}">+</a></div>`;
+// Кружки семьи — одинаковые на всех экранах: сначала люди, потом питомцы. Выбор питомца сам переключает пространство.
+const PAW = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="7" cy="9" r="2"/><circle cx="17" cy="9" r="2"/><circle cx="10" cy="5.5" r="2"/><circle cx="14" cy="5.5" r="2"/><path d="M12 11c-3 0-6 4-6 6.5 0 1.5 1.2 2.5 2.7 2.5 1.2 0 2-.6 3.3-.6s2.1.6 3.3.6c1.5 0 2.7-1 2.7-2.5C18 15 15 11 12 11z"/></svg>';
+// Пастельные цвета кружков, как на макете: у каждого члена семьи свой, одинаковый на всех экранах
+const AV_TINTS = ['#DDEAE4', '#DEE6F2', '#F3E5D6', '#EFE0EA', '#E5ECDA', '#E6E2F2'];
+function profileChips(all, current) {
+  const list = [...all.filter(x => x.kind !== 'pet'), ...all.filter(x => x.kind === 'pet')];
+  return `<div class="avrow">${list.map((x, i) => `<button type="button" class="avb ${x.id === current.id ? 'on' : ''}" data-profile="${x.id}" data-pet="${x.kind === 'pet' ? 1 : 0}">
+      <span class="avc" style="background:${AV_TINTS[i % AV_TINTS.length]}">${x.kind === 'pet' ? PAW : esc((x.name || '?')[0].toUpperCase())}</span><span class="avn">${esc(x.name)}</span></button>`).join('')}
+    <a class="avb" href="#/profile/new"><span class="avc add">+</span><span class="avn">Добавить</span></a></div>`;
 }
 function bindProfileChips() {
-  $$('[data-profile]').forEach(b => b.onclick = () => { settings.profileId = +b.dataset.profile; render(); });
+  $$('[data-profile]').forEach(b => b.onclick = () => { settings.space = b.dataset.pet === '1' ? 'pets' : 'people'; settings.profileId = +b.dataset.profile; render(); });
 }
 
 function rangeBar(r) {
@@ -237,78 +241,208 @@ function flagsCard(flags) {
   </details>`;
 }
 
+// ---------- главная ----------
+// Порядок как в бумажной медкарте: чья карта → папки с документами → сегодня → динамика.
+// Всё, что «требует внимания», собрано за колокольчиком, а не наверху главной.
+const HOME_IC = {
+  analysis: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3v14a3 3 0 0 0 6 0V3M5 3h10M14.5 3h4.5M16 3v12a2.5 2.5 0 0 0 5 0V3"/><path d="M7 11h6"/></svg>',
+  scans: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><circle cx="12" cy="12" r="3.2"/></svg>',
+  visits: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v6a4 4 0 0 0 8 0V3"/><path d="M10 13v2a5 5 0 0 0 10 0v-2"/><circle cx="20" cy="11" r="2"/></svg>',
+  meds: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="3" y="8.5" width="18" height="7" rx="3.5" transform="rotate(-45 12 12)"/><path d="M9.5 9.5l5 5"/></svg>',
+  docs: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 11h18"/></svg>',
+  sections: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg>',
+  vaccines: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3l4 4M19 5l-9.5 9.5M14 6l4 4M7 13l4 4M8.5 15.5L4 20M12 7l5 5-6.5 6.5-5-5z"/></svg>',
+  bell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>',
+  paw: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="7" cy="9" r="2"/><circle cx="17" cy="9" r="2"/><circle cx="10" cy="5.5" r="2"/><circle cx="14" cy="5.5" r="2"/><path d="M12 11c-3 0-6 4-6 6.5 0 1.5 1.2 2.5 2.7 2.5 1.2 0 2-.6 3.3-.6s2.1.6 3.3.6c1.5 0 2.7-1 2.7-2.5C18 15 15 11 12 11z"/></svg>'
+};
+const LEAF = '<svg viewBox="0 0 512 512" width="26" height="26" aria-hidden="true"><rect width="512" height="512" rx="112" fill="#0E6B66"/><g transform="translate(256 256) scale(1.18) translate(-272 -252)"><path d="M256 400 C256 340 258 300 270 262" stroke="#F5F3EE" stroke-width="18" stroke-linecap="round" fill="none"/><path d="M270 262 C268 180 320 120 404 104 C410 190 360 254 270 262 Z" fill="#F5F3EE"/><path d="M258 312 C252 252 206 214 140 214 C140 274 186 318 258 312 Z" fill="#9CC7BE"/></g></svg>';
+
+// Все «требует внимания» в одном месте: колокольчик на главной и экран уведомлений
+async function attentionItems(p) {
+  const items = [];
+  const flags = p ? await latestFlags(p.id) : [];
+  const y = todayISO().slice(0, 4);
+  const now = flags.filter(r => (r.date || '').startsWith(y));
+  if (flags.length) items.push({ key: 'flags', n: now.length, html: flagsCard(flags) });
+  const docs = await expiringDocs();
+  if (docs.length) {
+    const names = Object.fromEntries((await db.profiles.toArray()).map(x => [x.id, x.name]));
+    items.push({ key: 'docs', n: docs.length, html: '<section class="card" style="background:var(--high-soft)"><h2>Заканчивается срок документов</h2>' + docs.map(d => `<a class="row hist" href="#/doc/${d.id}"><span class="grow">${esc(docTitle(d))} · ${esc(names[d.profileId] || '')}</span>${expiryTag(d)}</a>`).join('') + '</section>' });
+  }
+  const m = await Backup.meta();
+  if (m.enabled && m.error) items.push({ key: 'backup', n: 1, html: `<a class="card" href="#/settings" style="text-decoration:none;color:inherit;background:var(--high-soft)"><h2>Резервная копия не сохранилась</h2><span class="sub">${esc(m.error)} · открыть настройки</span></a>` });
+  else if (!m.enabled && (await db.records.count()) >= 3 && localStorage.getItem('bkNag') !== new Date().toISOString().slice(0, 7))
+    items.push({ key: 'backup', n: 1, html: `<section class="card" style="background:var(--high-soft)"><h2>Данные есть только в этом телефоне</h2><span class="sub">Включите зашифрованную копию в облаке или скачайте архив файлом, чтобы ничего не потерять.</span>
+      <div class="row"><a class="btn" href="#/settings" style="flex:1">Включить</a><button type="button" class="btn ghost" id="bknag" style="flex:1">Позже</button></div></section>` });
+  if (Plan.isOwner()) {
+    const n = await MailInbox.count();
+    if (n) items.push({ key: 'mail', n, html: `<a class="card" href="#/inbox" style="text-decoration:none;color:inherit;background:var(--accent-soft)"><div class="between"><h2>Из почты: ${n} ${plural(n, 'новое письмо', 'новых письма', 'новых писем')}</h2><span style="color:var(--accent);font-weight:600">Разобрать ›</span></div></a>` });
+  }
+  return items;
+}
+
+async function homeChart(p) {
+  const res = (await db.results.where('profileId').equals(p.id).toArray()).filter(r => r.num !== null);
+  const by = new Map(); res.forEach(r => (by.get(r.metricId) || by.set(r.metricId, []).get(r.metricId)).push(r));
+  const top = [...by.entries()].filter(([, l]) => l.length >= 2).sort((a, b) => b[1].length - a[1].length || (b[1].map(r => r.date).sort().pop() || '').localeCompare(a[1].map(r => r.date).sort().pop() || '')).slice(0, 4);
+  if (!top.length) return `<section class="card"><div class="between"><h2>Динамика показателей</h2><a href="#/dynamics" class="more">Все</a></div>
+    <p class="empty" style="margin:0">График появится, когда один и тот же показатель будет сдан хотя бы два раза.</p></section>`;
+  const want = localStorage.getItem('homeMetric:' + p.id);
+  const [id, list] = top.find(([k]) => k === want) || top[0];
+  list.sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+  const last = list[list.length - 1];
+  return `<section class="card" id="homechart"><div class="between"><h2>Динамика показателей</h2><a href="#/dynamics" class="more">Все</a></div>
+    ${top.length > 1 ? `<div class="mchips">${top.map(([k, l]) => `<button type="button" class="pill ${k === id ? 'on' : ''}" data-hm="${esc(k)}">${esc(Metrics.nameFor(k, l[0].rawName))}</button>`).join('')}</div>` : ''}
+    <a href="#/metric/${encodeURIComponent(id)}" style="text-decoration:none;color:inherit">
+      <div class="sub">${esc(Metrics.nameFor(id, last.rawName))}${last.unit ? ', ' + esc(last.unit) : ''} · последнее ${fmtDate(last.date)}</div>
+      ${chart(list.slice(-8))}</a></section>`;
+}
+
 async function viewHome() {
   const all = await db.profiles.toArray();
   if (!all.length) return viewOnboarding();
-  const counts = await spaceCounts();
-  const profiles = await spaceProfiles();
-  const p = await currentProfile();
-  if (!p) {
-    app.innerHTML = `<div class="top"><h1 class="grow">Healthy Family</h1></div>${spaceSwitch(counts)}${emptySpace()}${nav('home')}`;
-    bindSpaceSwitch(); return;
-  }
+  const p = (await currentProfile()) || all[0];
+  if (spaceOf(p) !== settings.space) settings.space = spaceOf(p);
+  settings.profileId = p.id;
   const pet = p.kind === 'pet';
-  const flags = await latestFlags(p.id);
-  // цикл на главной — только у того, чей это профиль, а не у всей семьи
-  const upcoming = (await homeEvents(profiles, 60)).filter(e => e.kind !== 'cycle' || e.profileId === p.id).slice(0, 5);
+  const upcoming = (await homeEvents(await spaceProfiles(), 60)).filter(e => e.kind !== 'cycle').slice(0, 3); // цикл — в своей карточке
   const toBuy = await buyList(p.id);
   const today = await todayMeds(p);
-  const kindLabel = pet ? [p.species, p.breed].filter(Boolean).join(' · ') || 'Питомец' : p.kind === 'child' ? 'Ребёнок' : 'Профиль';
+  const cnt = async types => (await db.records.where('profileId').equals(p.id).toArray()).filter(r => types.includes(r.type || 'document')).length;
+  const nDocs = await db.idDocs.where('profileId').equals(p.id).count();
+  const nMeds = (await db.meds.where('profileId').equals(p.id).toArray()).filter(m => m.active !== false).length;
+  const nSec = await db.sections.where('profileId').equals(p.id).count();
+  const n = (k, w) => k ? `${k} ${w}` : 'Пусто';
+  const tiles = pet ? [
+    ['#/kind/analysis', 'analysis', 'Анализы', n(await cnt(['analysis']), 'зап.')],
+    ['#/kind/visits', 'visits', 'Осмотры', n(await cnt(['visit', 'procedure']), 'зап.')],
+    ['#/vaccines/' + p.id, 'vaccines', 'Прививки', 'и обработки'],
+    ['#/meds/' + p.id, 'meds', 'Лекарства', nMeds ? nMeds + ' активн.' : 'Пусто'],
+    ['#/docs/' + p.id, 'docs', 'Документы', n(nDocs, 'шт.')],
+    ['#/sections', 'sections', 'Все разделы', nSec + ' папок']
+  ] : [
+    ['#/kind/analysis', 'analysis', 'Анализы', n(await cnt(['analysis']), 'зап.')],
+    ['#/kind/scans', 'scans', 'УЗИ, МРТ, КТ', n(await cnt(['ultrasound', 'imaging']), 'зап.')],
+    ['#/kind/visits', 'visits', 'Приёмы врачей', n(await cnt(['visit', 'procedure']), 'зап.')],
+    ['#/meds/' + p.id, 'meds', 'Лекарства', nMeds ? nMeds + ' активн.' : 'Пусто'],
+    ['#/docs/' + p.id, 'docs', 'Документы', nDocs ? nDocs + ' шт.' : 'Полис, СНИЛС'],
+    ['#/sections', 'sections', 'По врачам', nSec + ' разделов']
+  ];
+  const todayRows = [
+    ...today.map(t => `<label class="row" style="min-height:44px">
+      <input type="checkbox" data-take="${t.med.id}|${t.time}" ${t.taken ? 'checked' : ''} style="width:22px;height:22px;accent-color:var(--accent)">
+      <span class="grow">${esc(t.med.name)}${t.med.dose ? ' · ' + esc(t.med.dose) : ''}</span><span class="sub">${esc(t.time)}</span></label>`),
+    ...upcoming.map(eventRow)
+  ];
   app.innerHTML = `
-    <div class="top"><div class="grow"><div class="sub">${esc(kindLabel)}</div><h1>${esc(p.name)}</h1></div>
-      <a class="pill medcard" href="#/profile/${p.id}">${MEDCARD_ICON}Медкарта</a></div>
-    ${spaceSwitch(counts)}
-    ${profileChips(profiles, p)}
+    <div class="top home-top"><div class="grow"><div class="brand">${LEAF}Healthy Family</div></div>
+      <a class="bell" href="#/alerts" aria-label="Уведомления">${HOME_IC.bell}<span class="bdg" id="bdg" hidden></span></a></div>
+    ${profileChips(all, p)}
     <div class="pad stack">
       <a class="searchbar" href="#/search">${SEARCH_ICON}<span>Найти анализ: ФГС, биохимия, ТТГ…</span></a>
-      ${flagsCard(flags)}
+      <h2 class="hh" style="margin-top:4px">Документы и записи</h2>
+      <div class="grid3">${tiles.map(([h, ic, t, sub]) => `<a class="htile" href="${h}"><span class="hic">${HOME_IC[ic]}</span><b>${t}</b><span class="sub">${sub}</span></a>`).join('')}</div>
+      ${await medcardBlock(p)}
+      ${await cycleCard(p)}
       <section class="card">
-        <div class="between"><h2>Ближайшее</h2><a href="#/calendar" style="font-size:13px;text-decoration:none">Календарь</a></div>
-        ${upcoming.length ? upcoming.map(eventRow).join('') : '<p class="empty" style="margin:0">Запланированных событий нет. Прививки, пересдачи и плановые осмотры появятся здесь.</p>'}
-      </section>
-      <section class="card">
-        <div class="between"><h2>Сегодня принять</h2><a href="#/meds/${p.id}" style="font-size:13px;text-decoration:none">Все лекарства</a></div>
-        ${today.length ? today.map(t => `<label class="row" style="min-height:44px">
-            <input type="checkbox" data-take="${t.med.id}|${t.time}" ${t.taken ? 'checked' : ''} style="width:22px;height:22px;accent-color:var(--accent)">
-            <span class="grow">${esc(t.med.name)}${t.med.dose ? ' · ' + esc(t.med.dose) : ''}</span><span class="sub">${esc(t.time)}</span></label>`).join('')
-          : `<p class="empty" style="margin:0">На сегодня ничего. <a href="#/med/new/${p.id}">Добавить лекарство</a></p>`}
+        <div class="between"><h2>Сегодня и скоро</h2><a href="#/calendar" class="more">Календарь</a></div>
+        ${todayRows.join('') || `<p class="empty" style="margin:0">Ничего не запланировано. <a href="#/med/new/${p.id}">Добавить лекарство</a></p>`}
       </section>
       ${buyCard(toBuy, p.id)}
-      <a class="card" href="#/sections" style="text-decoration:none;color:inherit;flex-direction:row;align-items:center"><span class="grow"><b>Все документы — в разделах</b><br><span class="sub">Анализы, УЗИ, приёмы по специальностям</span></span><span aria-hidden="true">›</span></a>
+      ${await homeChart(p)}
     </div>
     <a class="fab" href="#/upload">+ Загрузить</a>
     ${nav('home')}`;
-  bindProfileChips(); bindSpaceSwitch();
+  bindProfileChips(); bindCycleCard(p, () => viewHome());
   $$('[data-take]').forEach(c => c.onchange = async () => { const [m, t] = c.dataset.take.split('|'); await toggleTaken(+m, t, c.checked); });
+  $$('[data-hm]').forEach(b => b.onclick = () => { localStorage.setItem('homeMetric:' + p.id, b.dataset.hm); viewHome(); });
   bindBuyCard(() => viewHome());
-  const fc = $('#flagscard'); if (fc) fc.addEventListener('toggle', () => localStorage.setItem('flagsOpen', fc.open ? '1' : '0'));
   if (!Install.standalone) { $('.pad.stack').insertAdjacentHTML('afterbegin', Install.card()); Install.bind(); }
-  expiringDocs().then(async docs => {
-    if (!docs.length || !$('.pad.stack')) return;
-    const names = Object.fromEntries((await db.profiles.toArray()).map(x => [x.id, x.name]));
-    const a = document.createElement('section');
-    a.className = 'card'; a.style.background = 'var(--high-soft)';
-    a.innerHTML = '<h2>Документы</h2>' + docs.map(d => `<a class="row hist" href="#/doc/${d.id}"><span class="grow">${esc(docTitle(d))} · ${esc(names[d.profileId] || '')}</span>${expiryTag(d)}</a>`).join('');
-    $('.pad.stack').prepend(a);
+  attentionItems(p).then(items => {
+    const total = items.reduce((a, i) => a + (i.n || 0), 0), b = $('#bdg');
+    if (b && total) { b.textContent = total > 9 ? '9+' : total; b.hidden = false; }
   });
-  Backup.meta().then(async m => {
-    if (!$('.pad.stack')) return;
-    let html = '';
-    if (m.enabled && m.error) html = `<a class="card" href="#/settings" style="text-decoration:none;color:inherit;background:var(--high-soft)"><h2>Резервная копия не сохранилась</h2><span class="sub">${esc(m.error)} · открыть настройки</span></a>`;
-    else if (!m.enabled && (await db.records.count()) >= 3 && localStorage.getItem('bkNag') !== new Date().toISOString().slice(0, 7))
-      html = `<section class="card" style="background:var(--high-soft)"><h2>Данные есть только в этом телефоне</h2><span class="sub">Включите зашифрованную копию в облаке, чтобы ничего не потерять.</span>
-        <div class="row"><a class="btn" href="#/settings" style="flex:1">Включить</a><button type="button" class="btn ghost" id="bknag" style="flex:1">Позже</button></div></section>`;
-    if (!html) return;
-    $('.pad.stack').insertAdjacentHTML('afterbegin', html);
-    const n = $('#bknag'); if (n) n.onclick = () => { localStorage.setItem('bkNag', new Date().toISOString().slice(0, 7)); n.closest('section').remove(); };
-  });
-  if (Plan.isOwner()) MailInbox.count().then(n => {
-    if (!n || !$('.pad.stack')) return;
-    const a = document.createElement('a');
-    a.href = '#/inbox'; a.className = 'card'; a.style.cssText = 'text-decoration:none;color:inherit;background:var(--accent-soft)';
-    a.innerHTML = `<div class="between"><h2>Из почты: ${n} ${plural(n, 'новое письмо', 'новых письма', 'новых писем')}</h2><span style="color:var(--accent);font-weight:600">Разобрать ›</span></div>`;
-    $('.pad.stack').prepend(a);
-  });
+}
+
+const SQ_IC = {
+  sos: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="M12 7.5v9M7.5 12h9"/></svg>',
+  doc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>'
+};
+// Медкарта: одна понятная карточка — что в ней внутри, и два действия к приёму врача
+async function medcardBlock(p) {
+  const hist = await db.history.where('profileId').equals(p.id).toArray();
+  const cnt = k => hist.filter(h => h.kind === k).length;
+  const vac = await db.vaccines.where('profileId').equals(p.id).count();
+  const facts = p.kind === 'pet'
+    ? [vac ? `Прививки и обработки: ${vac}` : 'Прививки и обработки', hist.length ? `Записей в анамнезе: ${hist.length}` : 'Болезни, операции']
+    : [p.blood ? `Кровь ${p.blood}${p.rh ? ' ' + p.rh : ''}` : 'Группа крови не указана', `Аллергии: ${cnt('allergy') || 'нет'}`, `Заболевания: ${cnt('diagnosis') || 'нет'}`, `Операции: ${cnt('surgery') || 'нет'}`, `Прививки: ${vac || 'нет'}`];
+  return `<section class="card mc">
+    <a class="mc-head" href="#/profile/${p.id}"><span class="hic">${MEDCARD_ICON}</span>
+      <span class="grow"><b>Медкарта</b><span class="sub">${p.kind === 'pet' ? 'Анамнез, прививки, обработки' : 'Болезни, операции, аллергии, прививки'}</span></span><span class="chev" aria-hidden="true">›</span></a>
+    <div class="mc-facts">${facts.map(f => `<span>${esc(f)}</span>`).join('')}</div>
+    <div class="mc-sq">
+      <a class="sq warm" href="#/emergency/${p.id}"><span class="sq-ic">${SQ_IC.sos}</span><b>Экстренная карта</b><span class="sub">Показать врачу скорой</span></a>
+      <a class="sq" href="#/summary/${p.id}"><span class="sq-ic">${SQ_IC.doc}</span><b>Сводка для врача</b><span class="sub">История к приёму</span></a>
+    </div></section>`;
+}
+
+// Цикл на главной — только для взрослых женских профилей
+async function cycleCard(p) {
+  if (!(isFemale(p) && p.kind === 'adult')) return '';
+  const st = await cycleStats(p.id);
+  const open = st.last && !st.last.end;
+  const next = st.predictions[0];
+  const len = st.cycleLen, day = st.dayOfCycle && st.dayOfCycle <= len + 10 ? st.dayOfCycle : null;
+  const dots = day ? Array.from({ length: len }, (_, i) => {
+    const n = i + 1, cls = n <= st.periodLen ? 'p' : n === len - 13 ? 'o' : (n >= len - 18 && n <= len - 12) ? 'f' : '';
+    return `<i class="${cls}${n === day ? ' now' : ''}"></i>`;
+  }).join('') : '';
+  return `<section class="card cyc">
+    <div class="between"><h2>Цикл</h2><a href="#/cycle/${p.id}" class="more">Календарь</a></div>
+    ${st.last ? `<div class="row" style="gap:16px;align-items:flex-end">
+        <div><div class="sub">${open ? 'Идут месячные' : 'День цикла'}</div><div class="cyc-big">${open ? (daysBetween(st.last.start, todayISO()) + 1) + '-й день' : day ? day : '—'}</div></div>
+        <div class="grow"><div class="sub">Следующие</div><div style="font-weight:600">${next ? fmtDate(next.start) : '—'}</div><div class="sub">${next ? relDays(next.start) : ''}</div></div></div>
+      ${dots ? `<div class="cyc-dots" aria-hidden="true">${dots}</div>` : ''}`
+      : '<p class="sub" style="margin:0">Отметьте начало месячных — приложение посчитает день цикла и прогноз.</p>'}
+    <button type="button" class="btn ${open ? '' : 'ghost'}" id="cyc-btn">${open ? 'Конец менструации' : 'Начало менструации'}</button>
+  </section>`;
+}
+function bindCycleCard(p, after) {
+  const b = $('#cyc-btn'); if (!b) return;
+  b.onclick = async () => {
+    const st = await cycleStats(p.id);
+    if (st.last && !st.last.end) await db.cycles.update(st.last.id, { end: todayISO() });
+    else await db.cycles.add({ profileId: p.id, start: todayISO(), end: null });
+    toast('Отмечено'); after();
+  };
+}
+
+// Экран за колокольчиком: отклонения в анализах, сроки документов, резервная копия, почта
+async function viewAlerts() {
+  const p = await currentProfile();
+  const items = await attentionItems(p);
+  app.innerHTML = `<div class="top">${backLink('#/')}<div class="grow"><div class="sub">${p ? esc(p.name) : ''}</div><h1>Уведомления</h1></div></div>
+    <div class="pad stack">${items.map(i => i.html).join('') || '<section class="card"><p class="empty" style="margin:0">Всё спокойно: отклонений в последних анализах нет, документы в порядке.</p></section>'}
+      ${items.some(i => i.key === 'flags') ? '<span class="sub">Здесь последние значения вне нормы из бланков. Это повод обсудить их с врачом, а не диагноз.</span>' : ''}</div>
+    ${nav('')}`;
+  const fc = $('#flagscard');
+  if (fc) { fc.open = true; }
+  const nb = $('#bknag'); if (nb) nb.onclick = () => { localStorage.setItem('bkNag', new Date().toISOString().slice(0, 7)); nb.closest('section').remove(); };
+}
+
+// Папки с главной: все анализы, все исследования, все приёмы — одной лентой по датам
+const KINDS = {
+  analysis: ['Анализы', ['analysis']],
+  scans: ['УЗИ, МРТ, КТ', ['ultrasound', 'imaging']],
+  visits: ['Приёмы врачей', ['visit', 'procedure']]
+};
+async function viewKind(kind) {
+  const k = KINDS[kind]; const p = await currentProfile();
+  if (!k || !p) { location.hash = '#/'; return; }
+  app.innerHTML = `<div class="top">${backLink('#/')}<div class="grow"><div class="sub">${esc(p.name)}</div><h1>${p.kind === 'pet' && kind === 'visits' ? 'Осмотры' : k[0]}</h1></div></div>
+    <div class="pad stack" style="gap:10px" id="kindbox"></div>
+    <a class="fab" href="#/upload">+ Загрузить</a>${nav('')}`;
+  await datesView(p, $('#kindbox'), k[1]);
 }
 
 async function viewSections() {
@@ -325,17 +459,13 @@ async function viewSections() {
   for (const s of sections) counts2[s.id] = await db.records.where('sectionIds').equals(s.id).count();
   const plans = await db.plans.where('profileId').equals(p.id).toArray();
   const planBy = {}; for (const pl of plans) if (!planBy[pl.sectionId] || (pl.nextDate || '9') < (planBy[pl.sectionId].nextDate || '9')) planBy[pl.sectionId] = pl;
-  for (const f of flags) { const m = Metrics.byId(f.metricId); const sname = m && m.section; const sid = (sections.find(s => s.name === sname) || {}).id; if (sid) flagsBy[sid] = (flagsBy[sid] || 0) + 1; }
+  // «вне нормы» считаем в том разделе, где лежит сам анализ, а не по справочнику показателей
+  for (const f of flags) { const rec = f.recordId ? await db.records.get(f.recordId) : null; for (const sid of (rec && rec.sectionIds) || []) if (sections.some(s => s.id === sid)) flagsBy[sid] = (flagsBy[sid] || 0) + 1; }
   app.innerHTML = `
     <div class="top"><h1 class="grow">${byDates ? 'Все записи' : 'Разделы'}</h1>${byDates ? '' : '<a class="pill" href="#/sections/edit" style="text-decoration:none;color:inherit">Изменить</a>'}</div>
-    ${spaceSwitch(counts)}
-    ${profileChips(profiles, p)}
+    ${profileChips(all, p)}
     <div class="pad" style="padding-bottom:0"><div class="seg" role="tablist"><button type="button" data-sview="sections" class="${byDates ? '' : 'on'}">По разделам</button><button type="button" data-sview="dates" class="${byDates ? 'on' : ''}">По датам</button></div></div>
     ${byDates ? `<div class="pad stack" style="gap:10px" id="datesbox"></div>` : `<div class="pad stack" style="gap:10px">
-      <div class="row" style="gap:8px">
-        <a class="btn ghost" href="#/emergency/${p.id}" style="flex:1;min-height:44px;font-size:13px;background:var(--high-soft);border:none;color:#8A3A1A">Экстренная карта</a>
-        <a class="btn ghost" href="#/summary/${p.id}" style="flex:1;min-height:44px;font-size:13px;background:var(--accent-soft);border:none;color:var(--accent)">Сводка для врача</a>
-      </div>
       <div class="grid2">
       ${sections.map(s => {
         const pl = planBy[s.id];
@@ -799,6 +929,19 @@ function syncRows() {
 }
 
 // ---------- настройки ----------
+async function exportArchive() {
+  toast('Готовлю архив…');
+  const blob = await exportAll();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = `healthy-family-${new Date().toISOString().slice(0, 10)}.json`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+async function wipeAll() {
+  if (!confirm('Удалить с этого телефона все профили, записи, файлы и настройки? Облачная копия, если есть, останется.')) return;
+  if (prompt('Чтобы подтвердить, напишите: удалить') !== 'удалить') return;
+  await db.delete(); localStorage.clear();
+  location.hash = '#/'; location.reload();
+}
 async function viewSettings() {
   let persisted = false, usage = '';
   if (navigator.storage?.persisted) persisted = await navigator.storage.persisted();
@@ -832,8 +975,7 @@ async function viewSettings() {
       <section class="card stack" style="gap:10px"><h2>Помощь</h2>
         <a class="between doclink" href="#/faq"><span>Вопросы и ответы</span><span>›</span></a>
         <a class="between doclink" href="#/tour"><span>Обучение</span><span>›</span></a>
-        <a class="between doclink" href="#/legal/offer"><span>Пользовательское соглашение</span><span>›</span></a>
-        <a class="between doclink" href="#/legal/privacy"><span>Политика конфиденциальности</span><span>›</span></a>
+        <a class="between doclink" href="#/legal"><span>Документы и данные<br><span class="sub">Соглашение, политика, согласия, удаление</span></span><span>›</span></a>
       </section>
       <button type="button" class="btn ghost" id="checkupd">Проверить обновления</button>
       <button type="button" class="btn danger" id="wipe">Удалить все данные на телефоне</button>
@@ -854,12 +996,7 @@ async function viewSettings() {
     $('#mkcopy').onclick = async () => { try { await navigator.clipboard.writeText(pub); toast('Ключ скопирован'); } catch (e) { $('#mailkey textarea').select(); } };
   };
   if (Plan.isOwner()) drawKey();
-  $('#wipe').onclick = async () => {
-    if (!confirm('Удалить с этого телефона все профили, записи, файлы и настройки? Облачная копия, если есть, останется.')) return;
-    if (prompt('Чтобы подтвердить, напишите: удалить') !== 'удалить') return;
-    await db.delete(); localStorage.clear();
-    location.hash = '#/'; location.reload();
-  };
+  $('#wipe').onclick = wipeAll;
   const ps = $('#persist');
   if (ps) ps.onclick = async () => { const ok = await navigator.storage.persist(); toast(ok ? 'Защита включена' : 'Браузер пока не разрешил'); viewSettings(); };
   bindBackupCard(() => viewSettings());
@@ -872,13 +1009,7 @@ async function viewSettings() {
       else toast('У вас последняя версия ' + APP_VERSION);
     } catch (e) { toast('Нет интернета — проверьте позже'); }
   };
-  $('#export').onclick = async () => {
-    toast('Готовлю архив…');
-    const blob = await exportAll();
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob); a.download = `healthy-family-${new Date().toISOString().slice(0, 10)}.json`; a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-  };
+  $('#export').onclick = exportArchive;
   $('#import').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
     if (!confirm('Текущие данные на телефоне будут заменены данными из файла. Продолжить?')) return;
@@ -890,6 +1021,8 @@ async function viewSettings() {
 const routes = [
   [/^#?\/?$/, viewHome],
   [/^#\/sections$/, viewSections],
+  [/^#\/alerts$/, viewAlerts],
+  [/^#\/kind\/(\w+)$/, viewKind],
   [/^#\/section\/(\d+)$/, viewSection],
   [/^#\/record\/(\d+)$/, viewRecord],
   [/^#\/record\/edit\/(\d+)$/, viewRecordEdit],
@@ -921,6 +1054,7 @@ const routes = [
   [/^#\/faq$/, viewFaq],
   [/^#\/tour$/, () => viewTour(true)],
   [/^#\/legal\/(\w+)$/, id => Legal.view(id)],
+  [/^#\/legal$/, () => Legal.hub()],
   [/^#\/settings$/, viewSettings],
   [/^#\/inbox$/, viewInbox],
   [/^#\/docs\/(\d+)$/, viewDocs],

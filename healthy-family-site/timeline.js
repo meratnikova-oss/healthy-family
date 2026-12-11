@@ -3,8 +3,9 @@
 const MONTHS_FULL = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
 const TL = { type: 'all', year: 'all', q: '' };
 
-async function datesView(p, box) {
-  const records = (await db.records.where('profileId').equals(p.id).toArray()).sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || '').localeCompare(a.createdAt || ''));
+async function datesView(p, box, only = null) {
+  // only — список типов записей: тогда показываем только их и без фильтра по типу
+  const records = (await db.records.where('profileId').equals(p.id).toArray()).filter(r => !only || only.includes(r.type || 'document')).sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || '').localeCompare(a.createdAt || ''));
   const sections = Object.fromEntries((await db.sections.where('profileId').equals(p.id).toArray()).map(s => [s.id, s]));
   const clinics = Object.fromEntries((await db.clinics.toArray()).map(c => [c.id, c.name]));
   const doctors = Object.fromEntries((await db.doctors.toArray()).map(c => [c.id, c.name]));
@@ -17,7 +18,7 @@ async function datesView(p, box) {
   const types = [...new Set(records.map(r => r.type || 'document'))];
   const draw = () => {
     const q = TL.q.trim().toLowerCase();
-    const list = records.filter(r => (TL.type === 'all' || (r.type || 'document') === TL.type)
+    const list = records.filter(r => (only || TL.type === 'all' || (r.type || 'document') === TL.type)
       && (TL.year === 'all' || (r.date || '').startsWith(TL.year))
       && (!q || [r.title, r.conclusion, clinics[r.clinicId], doctors[r.doctorId], r.visit?.diagnosis, ...(resNames[r.id] || []), ...(r.sectionIds || []).map(i => sections[i]?.name)]
         .some(x => String(x || '').toLowerCase().includes(q))));
@@ -53,7 +54,7 @@ async function datesView(p, box) {
   };
   box.innerHTML = `
     <input class="in" id="tlq" type="search" value="${esc(TL.q)}" placeholder="Поиск: врач, клиника, анализ, диагноз" autocomplete="off">
-    <div class="chips">${[['all', 'Всё'], ...types.map(t => [t, RECORD_TYPES[t] || 'Документ'])].map(([k, t]) => `<button type="button" class="pill" data-tltype="${k}">${esc(t)}</button>`).join('')}</div>
+    ${only ? '' : `<div class="chips">${[['all', 'Всё'], ...types.map(t => [t, RECORD_TYPES[t] || 'Документ'])].map(([k, t]) => `<button type="button" class="pill" data-tltype="${k}">${esc(t)}</button>`).join('')}</div>`}
     ${years.length > 1 ? `<div class="chips">${[['all', 'Все годы'], ...years.map(y => [y, y])].map(([k, t]) => `<button type="button" class="pill" data-tlyear="${k}">${t}</button>`).join('')}</div>` : ''}
     <span class="sub" id="tlcount"></span>
     <div id="dlist" class="stack" style="gap:10px"></div>`;

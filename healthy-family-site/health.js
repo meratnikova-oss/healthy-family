@@ -62,7 +62,7 @@ async function viewCycle(profileId, ym) {
         <div><div class="sub">Длительность</div><div style="font-weight:600">${st.periodLen} дн.</div></div>
       </section>
       <div class="row">
-        ${open ? `<button type="button" class="btn" id="cend" style="flex:1">Закончились сегодня</button>` : `<button type="button" class="btn" id="cstart" style="flex:1">Начались сегодня</button>`}
+        ${open ? `<button type="button" class="btn" id="cend" style="flex:1">Конец менструации</button>` : `<button type="button" class="btn" id="cstart" style="flex:1">Начало менструации</button>`}
       </div>
       <section class="card" style="padding:12px 10px">
         <div class="between" style="padding:0 6px"><button type="button" class="pill" data-ym="${shift(-1)}" aria-label="Предыдущий месяц">‹</button><span style="font-weight:600">${monthName} ${y}</span><button type="button" class="pill" data-ym="${shift(1)}" aria-label="Следующий месяц">›</button></div>
@@ -270,32 +270,64 @@ function spark(vals) {
   const W = 64, H = 22, min = Math.min(...vals), max = Math.max(...vals), k = max - min || 1;
   return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true"><polyline fill="none" stroke="#5B6270" stroke-width="1.5" points="${vals.map((v, i) => `${(i / (vals.length - 1) * (W - 4) + 2).toFixed(1)},${(H - 2 - (v - min) / k * (H - 4)).toFixed(1)}`).join(' ')}"/></svg>`;
 }
+// «Динамика»: по каждому показателю — последнее значение, где оно относительно нормы и как изменилось.
+// Вместо безымянных мини-графиков — понятные слова: «↑ на 13 с ноя 2025», шкала нормы.
+const DYN = { filter: 'all' };
+function dynDelta(list) {
+  if (list.length < 2) return '';
+  const a = list[list.length - 2], b = list[list.length - 1], d = b.num - a.num;
+  if (!a.num && a.num !== 0) return '';
+  const rnd = x => Math.abs(x) >= 10 ? Math.round(x) : Math.round(x * 10) / 10;
+  if (Math.abs(d) < 1e-9) return `без изменений с ${fmtDate(a.date)}`;
+  const pct = a.num ? Math.round(Math.abs(d) / Math.abs(a.num) * 100) : null;
+  return `${d > 0 ? '↑ выросло' : '↓ снизилось'} на ${fmtNum(rnd(Math.abs(d)))}${pct !== null && pct >= 1 ? ` (${pct}%)` : ''} с ${fmtDate(a.date)}`;
+}
 async function viewDynamics() {
-  const counts = await spaceCounts();
-  const profiles = await spaceProfiles();
+  const all = await db.profiles.toArray();
   const p = await currentProfile();
-  if (!p) { app.innerHTML = `<div class="top"><h1 class="grow">Динамика</h1></div>${spaceSwitch(counts)}${emptySpace()}${nav('dynamics')}`; bindSpaceSwitch(); return; }
+  if (!p) { app.innerHTML = `<div class="top"><h1 class="grow">Динамика</h1></div>${spaceSwitch(await spaceCounts())}${emptySpace()}${nav('dynamics')}`; bindSpaceSwitch(); return; }
   const res = (await db.results.where('profileId').equals(p.id).toArray()).filter(r => r.num !== null);
   const byM = new Map(); res.forEach(r => (byM.get(r.metricId) || byM.set(r.metricId, []).get(r.metricId)).push(r));
-  const groups = {};
-  for (const [id, list] of byM) {
+  const items = [...byM.entries()].map(([id, list]) => {
     list.sort((a, b) => (a.date || '').localeCompare(b.date || ''));
-    const g = (Metrics.byId(id) || {}).group || (list.some(r => !r.recordId) ? 'Измерения' : 'Другие показатели');
-    (groups[g] = groups[g] || []).push({ id, list, last: list[list.length - 1] });
-  }
+    const last = list[list.length - 1];
+    return { id, list, last, name: Metrics.nameFor(id, last.rawName), out: last.status === 'low' || last.status === 'high',
+      group: (Metrics.byId(id) || {}).group || (list.some(r => !r.recordId) ? 'Измерения' : 'Другие показатели') };
+  });
+  const nOut = items.filter(i => i.out).length, nMulti = items.filter(i => i.list.length > 1).length;
+  const statusWord = r => r.status === 'high' ? 'выше нормы' : r.status === 'low' ? 'ниже нормы' : r.status === 'normal' ? 'в норме' : 'норма не указана';
+  const row = i => `<a class="dyn" data-q="${esc(i.name.toLowerCase())}" href="#/metric/${encodeURIComponent(i.id)}">
+      <div class="between" style="align-items:baseline"><b class="grow">${esc(i.name)}</b>
+        <span class="val ${i.last.status}">${fmtNum(i.last.num)}</span><span class="sub" style="margin-left:4px">${esc(i.last.unit)}</span></div>
+      <div class="dyn-meta"><span class="tag ${i.out ? i.last.status : 'normal'}" style="${i.last.status === 'unknown' ? 'background:var(--soft);color:var(--muted)' : ''}">${statusWord(i.last)}</span>
+        <span class="sub">${i.list.length > 1 ? esc(dynDelta(i.list)) : 'один замер · ' + fmtDate(i.last.date)}</span></div>
+      ${rangeBar(i.last)}
+    </a>`;
+  const draw = () => {
+    const q = ($('#dq').value || '').trim().toLowerCase();
+    const list = items.filter(i => (DYN.filter === 'all' || (DYN.filter === 'out' && i.out) || (DYN.filter === 'multi' && i.list.length > 1)) && (!q || i.name.toLowerCase().includes(q)));
+    const groups = {};
+    list.forEach(i => (groups[i.group] = groups[i.group] || []).push(i));
+    $('#dynbox').innerHTML = list.length ? Object.entries(groups).sort((a, b) => b[1].some(i => i.out) - a[1].some(i => i.out) || a[0].localeCompare(b[0], 'ru')).map(([g, its]) =>
+      `<section class="card dgroup"><h2>${esc(g)}</h2>${its.sort((a, b) => b.out - a.out || a.name.localeCompare(b.name, 'ru')).map(row).join('')}</section>`).join('')
+      : `<section class="card"><p class="empty" style="margin:0">${items.length ? 'Ничего не нашлось.' : `Здесь появятся показатели из анализов: последнее значение, где оно относительно нормы и как изменилось. Вес, давление, рост можно записывать вручную — «+ Измерение».`}</p></section>`;
+    $$('[data-df]').forEach(b => b.classList.toggle('on', b.dataset.df === DYN.filter));
+  };
   app.innerHTML = `<div class="top"><h1 class="grow">Динамика</h1><a class="pill" href="#/measure/new" style="text-decoration:none;color:inherit">+ Измерение</a></div>
-    ${spaceSwitch(counts)}${profileChips(profiles, p)}
+    ${profileChips(all, p)}
     <div class="pad stack">
+      ${items.length ? `<div class="dyn-sum"><div><b>${items.length}</b><span class="sub">${plural(items.length, 'показатель', 'показателя', 'показателей')}</span></div>
+        <div><b class="${nOut ? 'hi' : ''}">${nOut}</b><span class="sub">вне нормы сейчас</span></div>
+        <div><b>${nMulti}</b><span class="sub">сдавались не раз</span></div></div>` : ''}
+      <div class="seg" role="tablist"><button type="button" data-df="all">Все</button><button type="button" data-df="out">Вне нормы</button><button type="button" data-df="multi">С историей</button></div>
       <label class="in" style="display:flex;align-items:center;gap:8px"><span aria-hidden="true">⌕</span><input id="dq" placeholder="Найти показатель" style="border:none;outline:none;flex:1;background:transparent;font:inherit"></label>
-      ${byM.size ? Object.entries(groups).sort().map(([g, items]) => `<section class="card dgroup"><h2>${esc(g)}</h2>
-        ${items.sort((a, b) => Metrics.nameFor(a.id, a.last.rawName).localeCompare(Metrics.nameFor(b.id, b.last.rawName), 'ru')).map(({ id, list, last }) => `<a class="row dmetric" data-q="${esc(Metrics.nameFor(id, last.rawName).toLowerCase())}" href="#/metric/${encodeURIComponent(id)}" style="text-decoration:none;color:inherit;min-height:48px">
-          <div class="grow"><div style="font-weight:500">${esc(Metrics.nameFor(id, last.rawName))}</div><div class="sub">${list.length} ${plural(list.length, 'значение', 'значения', 'значений')} · ${fmtDate(last.date)}</div></div>
-          ${spark(list.slice(-8).map(r => r.num))}
-          <span class="val ${last.status}">${fmtNum(last.num)}</span><span class="sub">${esc(last.unit)}</span></a>`).join('')}</section>`).join('')
-      : `<section class="card"><p class="empty" style="margin:0">Здесь появятся все показатели из загруженных анализов с графиками по годам. Вес, давление, рост ${p.kind === 'pet' ? 'питомца' : 'ребёнка'} можно записывать вручную — кнопка «+ Измерение».</p></section>`}
+      <div class="dyn-legend"><span class="bar" style="flex:none;width:44px"><span class="band"></span></span><span class="sub">зелёная полоса — норма из бланка, точка — последнее значение. Нажмите на показатель, чтобы увидеть график по датам.</span></div>
+      <div id="dynbox" class="stack"></div>
     </div>${nav('dynamics')}`;
-  bindProfileChips(); bindSpaceSwitch();
-  $('#dq').oninput = e => { const q = e.target.value.trim().toLowerCase(); $$('.dmetric').forEach(a => a.style.display = !q || a.dataset.q.includes(q) ? '' : 'none'); };
+  bindProfileChips();
+  $$('[data-df]').forEach(b => b.onclick = () => { DYN.filter = b.dataset.df; draw(); });
+  $('#dq').oninput = () => { clearTimeout(draw._t); draw._t = setTimeout(draw, 120); };
+  draw();
 }
 async function viewMeasureNew() {
   const p = await currentProfile();

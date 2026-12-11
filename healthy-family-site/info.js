@@ -64,9 +64,10 @@ function viewTerms() {
       <section class="card stack" style="gap:12px">
         <a class="between doclink" href="#/legal/offer"><span><b>Пользовательское соглашение</b><br><span class="sub">лицензионный договор — оферта</span></span><span aria-hidden="true">›</span></a>
         <a class="between doclink" href="#/legal/privacy"><span><b>Политика конфиденциальности</b><br><span class="sub">какие данные и где обрабатываются</span></span><span aria-hidden="true">›</span></a>
+        <a class="between doclink" href="#/legal/disclaimer"><span><b>Медицинское предупреждение</b><br><span class="sub">что приложение делает и чего не делает</span></span><span aria-hidden="true">›</span></a>
       </section>
-      <label class="check"><input type="checkbox" id="tok1"> <span>Принимаю соглашение и подтверждаю, что ознакомлен(а) с политикой конфиденциальности</span></label>
-      <label class="check"><input type="checkbox" id="tok2"> <span>Понимаю, что приложение не ставит диагнозы и не заменяет врача</span></label>
+      <label class="check"><input type="checkbox" id="tok1"> <span>Мне есть 18 лет. Принимаю соглашение и подтверждаю, что ознакомлен(а) с политикой конфиденциальности</span></label>
+      <label class="check"><input type="checkbox" id="tok2"> <span>Понимаю, что приложение не ставит диагнозы и не заменяет врача, а при угрозе жизни нужно звонить 103 или 112</span></label>
       <button type="button" class="btn" id="tgo" disabled>Принимаю</button>
       <span class="sub">Согласие на передачу обезличенных данных в ИИ спросим отдельно — только если включите Плюс.</span>
     </div>`;
@@ -122,7 +123,9 @@ function viewFaq() {
       <section class="card stack" style="gap:10px"><h2>Документы</h2>
         <a class="between doclink" href="#/legal/offer"><span>Пользовательское соглашение</span><span>›</span></a>
         <a class="between doclink" href="#/legal/privacy"><span>Политика конфиденциальности</span><span>›</span></a>
+        <a class="between doclink" href="#/legal/disclaimer"><span>Медицинское предупреждение</span><span>›</span></a>
         <a class="between doclink" href="#/legal/ai"><span>Согласие на передачу в ИИ</span><span>›</span></a>
+        <a class="between doclink" href="#/legal"><span>Ваши согласия и удаление данных</span><span>›</span></a>
       </section>
       ${/@/.test(mail) ? `<p class="sub" style="text-align:center">Не нашли ответа? Напишите: <a href="mailto:${esc(mail)}">${esc(mail)}</a></p>` : ''}
     </div>
