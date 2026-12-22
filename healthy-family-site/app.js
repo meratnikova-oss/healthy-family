@@ -1,4 +1,4 @@
-const APP_VERSION = '0.16.2';
+const APP_VERSION = '0.16.3';
 const app = document.getElementById('app');
 
 // ---------- утилиты ----------
@@ -404,16 +404,13 @@ async function cycleCard(p) {
         <div class="grow"><div class="sub">Следующие</div><div style="font-weight:600">${next ? fmtDate(next.start) : '—'}</div><div class="sub">${next ? relDays(next.start) : ''}</div></div></div>
       ${dots ? `<div class="cyc-dots" aria-hidden="true">${dots}</div>` : ''}`
       : '<p class="sub" style="margin:0">Отметьте начало месячных — приложение посчитает день цикла и прогноз.</p>'}
-    <button type="button" class="btn ${open ? '' : 'ghost'}" id="cyc-btn">${open ? 'Конец менструации' : 'Начало менструации'}</button>
+    <button type="button" class="btn ${open ? '' : 'ghost'}" id="cyc-btn">${cycleBtnText(st)}</button>
   </section>`;
 }
 function bindCycleCard(p, after) {
   const b = $('#cyc-btn'); if (!b) return;
   b.onclick = async () => {
-    const st = await cycleStats(p.id);
-    if (st.last && !st.last.end) await db.cycles.update(st.last.id, { end: todayISO() });
-    else await db.cycles.add({ profileId: p.id, start: todayISO(), end: null });
-    toast('Отмечено'); after();
+    await toggleCycle(p.id); after();
   };
 }
 

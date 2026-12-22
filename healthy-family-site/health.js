@@ -1,8 +1,39 @@
 // Цикл, пыльца, экстренная карта, сводка для врача, динамика и ручные измерения.
 
 // ---------- женский цикл (только для женских профилей людей) ----------
+// Отметки, которые пересекаются или идут почти подряд (не больше одного дня перерыва), — это одни месячные, а не новый цикл.
+// ids — все исходные отметки, из которых собран период.
+function mergeCycles(raw) {
+  const out = [];
+  for (const c of raw.slice().sort((a, b) => a.start.localeCompare(b.start))) {
+    const cur = out[out.length - 1];
+    if (cur && c.start <= addDaysISO(cur.end || addDaysISO(cur.lastStart, 4), 2)) {
+      cur.ids.push(c.id); cur.lastStart = c.start;
+      if (c.end) cur.end = cur.end && cur.end > c.end ? cur.end : c.end;
+      else if (!cur.end || c.start > cur.end) cur.end = null;
+    } else out.push({ ...c, end: c.end || null, ids: [c.id], lastStart: c.start });
+  }
+  return out;
+}
+// Сохраняет период одной записью, лишние отметки внутри него убирает
+async function saveCycle(c, data) {
+  await db.transaction('rw', db.cycles, async () => {
+    await db.cycles.update(c.ids[0], { start: c.start, end: c.end, ...data });
+    if (c.ids.length > 1) await db.cycles.bulkDelete(c.ids.slice(1));
+  });
+}
+// Месячные закончились сегодня или вчера: кнопка продолжает их, а не начинает новый цикл
+const cycleJustEnded = st => !!(st.last && st.last.end && st.last.start <= todayISO() && todayISO() <= addDaysISO(st.last.end, 1));
+const cycleBtnText = st => st.last && !st.last.end ? 'Конец менструации' : cycleJustEnded(st) ? 'Месячные ещё идут' : 'Начало менструации';
+async function toggleCycle(profileId) {
+  const st = await cycleStats(profileId);
+  if (st.last && !st.last.end) await saveCycle(st.last, { end: todayISO() });
+  else if (cycleJustEnded(st)) await saveCycle(st.last, { end: null });
+  else await db.cycles.add({ profileId, start: todayISO(), end: null });
+  toast('Отмечено');
+}
 async function cycleStats(profileId) {
-  const list = (await db.cycles.where('profileId').equals(profileId).toArray()).sort((a, b) => a.start.localeCompare(b.start));
+  const list = mergeCycles(await db.cycles.where('profileId').equals(profileId).toArray());
   const gaps = [];
   for (let i = 1; i < list.length; i++) { const g = daysBetween(list[i - 1].start, list[i].start); if (g >= 15 && g <= 60) gaps.push(g); }
   const recent = gaps.slice(-6);
@@ -17,7 +48,7 @@ async function cycleStats(profileId) {
     for (let i = 0; i < 4; i++) { const st = addDaysISO(s, i * cycleLen); const ov = addDaysISO(st, -14); predictions.push({ start: st, end: addDaysISO(st, periodLen - 1), ovulation: ov, fertileFrom: addDaysISO(ov, -5), fertileTo: addDaysISO(ov, 1) }); }
   }
   const dayOfCycle = last && last.start <= todayISO() ? daysBetween(last.start, todayISO()) + 1 : null;
-  return { list, cycleLen, periodLen, last, predictions, dayOfCycle, enough: gaps.length >= 2 };
+  return { list, cycleLen, periodLen, last, predictions, dayOfCycle, gaps: gaps.length };
 }
 async function cycleEvents(p, from, to) {
   const st = await cycleStats(p.id);
@@ -38,8 +69,9 @@ async function viewCycle(profileId, ym) {
   const nDays = new Date(y, m, 0).getDate(), startDow = (new Date(y, m - 1, 1).getDay() + 6) % 7;
   const inRange = (d, a, b) => d >= a && d <= b;
   const open = st.last && !st.last.end;
+  const periodAt = d => st.list.find(c => inRange(d, c.start, c.end || (open && c === st.last ? todayISO() : addDaysISO(c.start, st.periodLen - 1))));
   const dayClass = d => {
-    for (const c of st.list) if (inRange(d, c.start, c.end || (open && c === st.last ? todayISO() : addDaysISO(c.start, st.periodLen - 1)))) return 'cy-period';
+    if (periodAt(d)) return 'cy-period';
     for (const pr of st.predictions) {
       if (inRange(d, pr.start, pr.end)) return 'cy-pred';
       if (d === pr.ovulation) return 'cy-ovu';
@@ -58,18 +90,18 @@ async function viewCycle(profileId, ym) {
       <section class="card" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px">
         <div><div class="sub">День цикла</div><div style="font-weight:700;font-size:22px">${st.dayOfCycle || '—'}</div></div>
         <div><div class="sub">Следующие</div><div style="font-weight:600">${next ? fmtDate(next.start) : '—'}</div><div class="sub">${next ? relDays(next.start) : 'нужна хотя бы одна отметка'}</div></div>
-        <div><div class="sub">Длина цикла</div><div style="font-weight:600">${st.cycleLen} дн.${st.enough ? '' : ' <span class="sub">(по умолчанию)</span>'}</div></div>
+        <div><div class="sub">Длина цикла</div><div style="font-weight:600">${st.cycleLen} дн.</div><div class="sub">${st.gaps ? (st.gaps === 1 ? 'по одному циклу' : 'среднее по отметкам') : 'по умолчанию'}</div></div>
         <div><div class="sub">Длительность</div><div style="font-weight:600">${st.periodLen} дн.</div></div>
       </section>
       <div class="row">
-        ${open ? `<button type="button" class="btn" id="cend" style="flex:1">Конец менструации</button>` : `<button type="button" class="btn" id="cstart" style="flex:1">Начало менструации</button>`}
+        <button type="button" class="btn" id="ctoggle" style="flex:1">${cycleBtnText(st)}</button>
       </div>
       <section class="card" style="padding:12px 10px">
         <div class="between" style="padding:0 6px"><button type="button" class="pill" data-ym="${shift(-1)}" aria-label="Предыдущий месяц">‹</button><span style="font-weight:600">${monthName} ${y}</span><button type="button" class="pill" data-ym="${shift(1)}" aria-label="Следующий месяц">›</button></div>
         <div class="calgrid">${['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'].map(d => `<span class="dow">${d}</span>`).join('')}${cells}</div>
         <div class="row" style="flex-wrap:wrap;gap:10px;padding:4px 6px 0;font-size:12px">
           <span><i class="lg cy-period"></i>Месячные</span><span><i class="lg cy-pred"></i>Прогноз</span><span><i class="lg cy-fert"></i>Фертильные дни</span><span><i class="lg cy-ovu"></i>Овуляция</span></div>
-        <span class="sub" style="padding:0 6px">Нажмите на день, чтобы отметить начало месячных задним числом.</span>
+        <span class="sub" style="padding:0 6px">Нажмите на свободный день, чтобы отметить месячные задним числом, или на розовый — чтобы изменить даты.</span>
       </section>
       <section class="card"><h2>История</h2>
         ${st.list.length ? st.list.slice().reverse().map(c => `<div class="row"><span class="grow">${fmtDate(c.start)} — ${c.end ? fmtDate(c.end) : 'идут'}<span class="sub">${c.end ? ' · ' + (daysBetween(c.start, c.end) + 1) + ' дн.' : ''}</span></span><button type="button" class="pill" data-cedit="${c.id}">Изменить</button></div>`).join('') : '<p class="empty" style="margin:0">Отметок пока нет. Внесите 2–3 последних цикла, чтобы прогноз стал точнее.</p>'}
@@ -77,10 +109,9 @@ async function viewCycle(profileId, ym) {
       <p class="sub" style="margin:0">Прогноз — среднее по вашим отметкам. Он приблизительный и не подходит как метод контрацепции. Нерегулярный цикл — повод обсудить с гинекологом.</p>
     </div>${nav('')}`;
   $$('[data-ym]').forEach(b => b.onclick = () => viewCycle(profileId, b.dataset.ym));
-  const cs = $('#cstart'); if (cs) cs.onclick = async () => { await db.cycles.add({ profileId: p.id, start: todayISO(), end: null }); toast('Отмечено'); viewCycle(profileId, ym); };
-  const ce = $('#cend'); if (ce) ce.onclick = async () => { await db.cycles.update(st.last.id, { end: todayISO() }); toast('Отмечено'); viewCycle(profileId, ym); };
-  $$('[data-day]').forEach(b => b.onclick = () => cycleDialog(p.id, null, b.dataset.day, () => viewCycle(profileId, ym)));
-  $$('[data-cedit]').forEach(b => b.onclick = async () => cycleDialog(p.id, await db.cycles.get(+b.dataset.cedit), null, () => viewCycle(profileId, ym)));
+  $('#ctoggle').onclick = async () => { await toggleCycle(p.id); viewCycle(profileId, ym); };
+  $$('[data-day]').forEach(b => b.onclick = () => cycleDialog(p.id, periodAt(b.dataset.day), b.dataset.day, () => viewCycle(profileId, ym)));
+  $$('[data-cedit]').forEach(b => b.onclick = () => cycleDialog(p.id, st.list.find(c => c.id === +b.dataset.cedit), null, () => viewCycle(profileId, ym)));
 }
 function cycleDialog(profileId, c, day, done) {
   const ov = document.createElement('div');
@@ -97,10 +128,10 @@ function cycleDialog(profileId, c, day, done) {
     e.preventDefault();
     if (f.end.value && f.end.value < f.start.value) { toast('Конец раньше начала'); return; }
     const data = { profileId, start: f.start.value, end: f.end.value || null };
-    if (c) await db.cycles.update(c.id, data); else await db.cycles.add(data);
+    if (c) await saveCycle(c, data); else await db.cycles.add(data);
     ov.remove(); done();
   };
-  const d = ov.querySelector('#cdel'); if (d) d.onclick = async () => { await db.cycles.delete(c.id); ov.remove(); done(); };
+  const d = ov.querySelector('#cdel'); if (d) d.onclick = async () => { await db.cycles.bulkDelete(c.ids); ov.remove(); done(); };
 }
 
 // ---------- пыльца ----------
